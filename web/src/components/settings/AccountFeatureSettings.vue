@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { storeToRefs } from 'pinia'
 import api from '@/api'
 import RanchCubPriority from '@/components/settings/RanchCubPriority.vue'
 import StrategySettingsTab from '@/components/settings/StrategySettingsTab.vue'
@@ -8,8 +9,9 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
-import { CHARITY_FLOWER_ACTIVITY_WINDOW, isWithinActivityWindowMs, MILK_TEA_ACTIVITY_WINDOW, MILK_TEA_BUSINESS_WINDOW, PET_DIARY_ACTIVITY_WINDOW, RAIN_POEM_ACTIVITY_WINDOW, SHARE_REWARD_ACTIVITY_WINDOW, WISH_SIGN_ACTIVITY_WINDOW, YISHU_HUANFU_ACTIVITY_WINDOW } from '@/constants/activity-windows'
+import { CHARITY_FLOWER_ACTIVITY_WINDOW, CHUANSHU_ACTIVITY_WINDOW, isWithinActivityWindowMs, MILK_TEA_ACTIVITY_WINDOW, MILK_TEA_BUSINESS_WINDOW, PET_DIARY_ACTIVITY_WINDOW, RAIN_POEM_ACTIVITY_WINDOW, SHARE_REWARD_ACTIVITY_WINDOW, WISH_SIGN_ACTIVITY_WINDOW, YISHU_HUANFU_ACTIVITY_WINDOW } from '@/constants/activity-windows'
 import { useRanchStore } from '@/stores/ranch'
+import { useFriendStore } from '@/stores/friend'
 import { isRanchFeedStage, isRanchSwitchDefaultOn, RANCH_AUTOMATION_DEFAULTS, RANCH_AUTOMATION_GROUPS, RANCH_AUTOMATION_LIMITS, RANCH_AUTOMATION_SWITCHES, RANCH_BAG_FALLBACK_OPTIONS, RANCH_FEED_STAGE_HINTS, RANCH_FEED_STAGE_OPTIONS, RANCH_STRATEGY_OPTIONS, ranchUsesPreferredAnimal } from '@/utils/ranch'
 
 type ModuleKey = 'planting' | 'fertilizer' | 'friends' | 'steal' | 'merchant' | 'activity' | 'ranch'
@@ -65,6 +67,7 @@ const showPetDiaryActivity = computed(() => isWithinActivityWindowMs(PET_DIARY_A
 const showWishSignActivity = computed(() => isWithinActivityWindowMs(WISH_SIGN_ACTIVITY_WINDOW, nowMs.value))
 const showShareRewardActivity = computed(() => isWithinActivityWindowMs(SHARE_REWARD_ACTIVITY_WINDOW, nowMs.value))
 const showYishuHuanfuActivity = computed(() => isWithinActivityWindowMs(YISHU_HUANFU_ACTIVITY_WINDOW, nowMs.value))
+const showChuanshuActivity = computed(() => isWithinActivityWindowMs(CHUANSHU_ACTIVITY_WINDOW, nowMs.value))
 // 卖薯开始时间：30 分钟一档，空串=不限。到点后每轮自动任务都卖，不是精准卡点。
 const yishuSellTimeOptions = computed(() => {
   const options = [{ label: '不限时段（随时可卖）', value: '' }]
@@ -122,7 +125,7 @@ const moduleInfo: Record<ModuleKey, { title: string, description: string, icon: 
   planting: { title: '种植与收获', description: '选种、收获、出售和巡田节奏', icon: 'i-carbon-sprout', image: '/game-config/module_icons/planting.png', tone: 'emerald' },
   fertilizer: { title: '土地与施肥', description: '土地升级、施肥和化肥补充', icon: 'i-carbon-soil-moisture', image: '/game-config/module_icons/fertilizer.png', tone: 'amber' },
   friends: { title: '好友', description: '帮助、捣乱和好友申请', icon: 'i-carbon-user-multiple', image: '/game-config/module_icons/friends-friendship.png', tone: 'sky' },
-  steal: { title: '偷菜', description: '巡查频率和操作延迟', icon: 'i-carbon-crop-health', image: '/game-config/module_icons/steal.png', tone: 'lime' },
+  steal: { title: '偷菜', description: '偷菜对象、成熟后延迟与好友间隔', icon: 'i-carbon-crop-health', image: '/game-config/module_icons/steal.png', tone: 'lime' },
   merchant: { title: '神秘商人', description: '商品购买和货币范围', icon: 'i-carbon-store', image: '/game-config/module_icons/merchant.png', tone: 'orange' },
   activity: { title: '日常与活动', description: '日常任务、活动奖励和活动道具', icon: 'i-carbon-events', image: '/game-config/module_icons/activity-task.png', tone: 'violet' },
   ranch: { title: '牧场', description: '栏舍养殖、牧草罐头、好友牧场与每日奖励', icon: 'i-carbon-wheat', image: '/game-config/module_icons/ranch.png', tone: 'lime' },
@@ -138,6 +141,9 @@ const selectedLandNames = computed(() => props.fertilizerLandTypeOptions.filter(
 const selectedLandTypeCount = computed(() => Array.isArray(automation.value.automation.fertilizer_land_types) ? automation.value.automation.fertilizer_land_types.length : 0)
 const activityKeys = computed(() => [
   'star_solar_claim',
+  ...(showChuanshuActivity.value
+    ? ['travel_auto_enabled', 'travel_auto_claim_letter', 'travel_auto_claim_settle', 'travel_auto_claim_pass', 'travel_auto_start_trip', 'travel_auto_buy_food', 'travel_auto_guard_swap']
+    : []),
   ...(showMilkTeaActivity.value ? ['mall_coupon_gift_buy', 'milk_tea_cashier', 'milk_tea_wages', 'milk_tea_share_daily', 'milk_tea_share_rewards', 'milk_tea_fund_rewards'] : []),
   ...(showMilkTeaBusiness.value ? ['milk_tea_upgrade', 'milk_tea_craft', 'milk_tea_boost', 'milk_tea_hire', 'milk_tea_seed_buy'] : []),
   ...(showRainPoemActivity.value
@@ -201,13 +207,16 @@ function summaryTags(key: ModuleKey) {
       automation.value.automation.friend_help ? '帮助好友' : '不帮助',
       automation.value.automation.friend_auto_accept ? `自动通过 ${automation.value.autoAcceptFriendMinLevel || 0} 级+` : '不自动通过',
       strategy.value.friendQuietHours?.enabled ? '静默时段' : '无静默',
-      `帮助 ${intervalTag(strategy.value.intervals.helpMin, strategy.value.intervals.helpMax)}`,
+      `好友巡查 ${intervalTag(strategy.value.intervals.friendMin, strategy.value.intervals.friendMax)}`,
     ]
   }
   if (key === 'steal') {
+    const blacklistCount = Array.isArray(automation.value.stealBlacklist) ? automation.value.stealBlacklist.length : 0
+    const delayMinutes = Number(automation.value.stealMatureDelayMinutes) || 0
     return [
       automation.value.automation.friend_steal ? '偷菜开启' : '偷菜关闭',
-      '巡查节奏自动跟随好友作物成熟时间',
+      `不偷名单 ${blacklistCount} 位`,
+      delayMinutes > 0 ? `成熟后延迟 ${delayMinutes} 分钟` : '无延迟',
     ]
   }
   if (key === 'merchant') {
@@ -232,6 +241,7 @@ function summaryTags(key: ModuleKey) {
   return [
     automation.value.automation.task ? '自动完成日常任务' : '不做日常',
     automation.value.automation.star_solar_claim && '节令小札',
+    showChuanshuActivity.value && automation.value.automation.travel_auto_enabled && '川蜀纪行·宠物旅行',
     SHOW_STAR_ACTIVITY && starFestivalEnabled.value && '心许千灯星垂野',
     SHOW_QIXI_ACTIVITY && qixiActivityEnabled.value && '鹊桥寄情',
     showRainPoemActivity.value && rainPoemActivityEnabled.value && '雨落成诗',
@@ -348,6 +358,49 @@ async function loadQixiFriends() {
   }
   catch { qixiFriends.value = [] }
 }
+// ==================== 好友互动自动化（密友玩法） ====================
+// 放道具的目标从好友列表勾选，普通好友即可，不必先成为密友；密友关系只影响亲密度额度查询。
+const friendStore = useFriendStore()
+const { friends: friendList } = storeToRefs(friendStore)
+const closeFriendFriendsLoading = ref(false)
+const closeFriendFriendsError = ref('')
+const closeFriendFriendOptions = computed(() => (friendList.value || [])
+  .map((friend: any) => ({
+    gid: Number(friend?.gid) || 0,
+    label: `${friend?.name || `GID:${friend?.gid}`}（${friend?.gid}）`,
+  }))
+  .filter(item => item.gid > 0))
+/** 拉列表用的账号：优先用设置页传进来的当前账号，避免只认 props 时点了没反应。 */
+const closeFriendAccountId = computed(() => String(props.currentAccountId || ''))
+function needsCloseFriendList(): boolean {
+  return automation.value?.automation?.close_friend_auto_enabled === true
+    && automation.value?.automation?.close_friend_auto_place_item === true
+}
+async function reloadCloseFriendFriends(forceSync = false): Promise<void> {
+  if (!needsCloseFriendList()) return
+  const accountId = closeFriendAccountId.value
+  if (!accountId) {
+    closeFriendFriendsError.value = '请先选择账号'
+    return
+  }
+  closeFriendFriendsLoading.value = true
+  closeFriendFriendsError.value = ''
+  try {
+    const result = await friendStore.fetchFriends(accountId, forceSync)
+    if (!result?.ok)
+      closeFriendFriendsError.value = result?.error || '读取好友列表失败'
+    else if (!closeFriendFriendOptions.value.length)
+      closeFriendFriendsError.value = '好友列表为空，确认该账号已登录后再刷新'
+  }
+  catch (error: any) {
+    closeFriendFriendsError.value = error?.message || '读取好友列表失败'
+  }
+  finally {
+    closeFriendFriendsLoading.value = false
+  }
+}
+watch([closeFriendAccountId, needsCloseFriendList], () => { void reloadCloseFriendFriends() })
+
 function finish() {
   if (!activeModule.value)
     return
@@ -387,6 +440,7 @@ function cancel() {
 
 onMounted(() => {
   loadQixiFriends()
+  void reloadCloseFriendFriends()
   nowTimer = window.setInterval(() => {
     nowMs.value = Date.now()
   }, 60000)
@@ -462,7 +516,7 @@ watch(() => props.currentAccountId, loadQixiFriends)
     </template>
 
     <Teleport to="body">
-      <div v-if="activeModule && activeInfo" class="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-gray-950/45 p-3 backdrop-blur-[2px] sm:p-6" @click.self="cancel">
+      <div v-if="activeModule && activeInfo" class="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-gray-950/45 p-3 sm:p-6" @click.self="cancel">
         <section class="max-h-[94vh] max-w-4xl w-full flex flex-col overflow-hidden border border-gray-200 rounded-lg bg-white shadow-2xl dark:border-gray-700 dark:bg-gray-800">
           <header class="flex items-start justify-between gap-4 border-b border-gray-100 px-5 py-4 dark:border-gray-700 sm:px-6">
             <div class="min-w-0 flex items-start gap-3">
@@ -631,17 +685,107 @@ watch(() => props.currentAccountId, loadQixiFriends)
                 </div>
               </section>
 
+              <section class="border border-gray-100 rounded-lg p-4 space-y-3 dark:border-gray-700">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <div class="text-sm text-gray-700 font-medium dark:text-gray-300">
+                      好友互动自动化
+                    </div>
+                    <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                      对选定好友放农场级互动道具，并领取密友互动与等级提升奖励。
+                    </p>
+                  </div>
+                  <BaseSwitch v-model="automation.automation.close_friend_auto_enabled" label="开启" />
+                </div>
+
+                <template v-if="automation.automation.close_friend_auto_enabled">
+                  <div class="grid gap-3 rounded bg-gray-50 p-3 sm:grid-cols-2 dark:bg-gray-900/40">
+                    <BaseSwitch v-model="automation.automation.close_friend_auto_place_item" label="自动对选定好友放互动道具" />
+                    <BaseSwitch v-model="automation.automation.close_friend_auto_claim_reward" label="自动领取互动 / 等级提升奖励" />
+                    <BaseInput
+                      v-model.number="automation.automation.close_friend_auto_interval_minutes"
+                      label="执行间隔（分钟）"
+                      type="number"
+                      min="5"
+                      max="1440"
+                    />
+                  </div>
+
+                  <div v-if="automation.automation.close_friend_auto_place_item" class="space-y-2">
+                    <div class="flex items-center justify-between gap-3">
+                      <span class="text-xs text-gray-600 font-medium dark:text-gray-400">
+                        选定好友（只有勾选的才会放道具，普通好友即可）
+                      </span>
+                      <BaseButton
+                        size="sm"
+                        variant="ghost"
+                        :loading="closeFriendFriendsLoading"
+                        @click="reloadCloseFriendFriends(true)"
+                      >
+                        刷新好友
+                      </BaseButton>
+                    </div>
+                    <div
+                      v-if="closeFriendFriendOptions.length"
+                      class="grid max-h-56 grid-cols-1 gap-1 overflow-auto rounded border border-gray-100 p-2 sm:grid-cols-2 dark:border-gray-700"
+                    >
+                      <label
+                        v-for="option in closeFriendFriendOptions"
+                        :key="option.gid"
+                        class="flex cursor-pointer items-center gap-1.5 rounded px-1.5 py-1 text-xs text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700/60"
+                      >
+                        <input
+                          v-model="automation.automation.close_friend_auto_gids"
+                          :value="option.gid"
+                          type="checkbox"
+                          class="h-3.5 w-3.5"
+                        >
+                        <span class="truncate">{{ option.label }}</span>
+                      </label>
+                    </div>
+                    <p v-else-if="closeFriendFriendsError" class="text-xs text-rose-500 dark:text-rose-400">
+                      {{ closeFriendFriendsError }}
+                    </p>
+                    <p v-else class="text-xs text-gray-500 dark:text-gray-400">
+                      没有读到好友列表，点「刷新好友」重试。
+                    </p>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">
+                      每个好友每种道具每轮最多放一个，单轮最多 8 个；放置前会查该好友的每周亲密度额度，额度为 0 或已达同时在场上限就跳过。
+                    </p>
+                  </div>
+                </template>
+              </section>
+
               <section class="border border-gray-100 rounded-lg p-4 dark:border-gray-700">
                 <StrategyTimingPanel v-model:settings="strategy" section="friends" />
               </section>
             </div>
             <div v-else-if="activeModule === 'steal'" class="space-y-5">
-              <section class="border border-gray-100 rounded-lg bg-gray-50/70 p-4 space-y-2 dark:border-gray-700 dark:bg-gray-900/25">
+              <section class="border border-gray-100 rounded-lg bg-gray-50/70 p-4 space-y-3 dark:border-gray-700 dark:bg-gray-900/25">
                 <div class="text-sm text-gray-700 font-medium dark:text-gray-300">
                   巡查节奏说明
                 </div>
                 <p class="text-xs text-gray-500 dark:text-gray-400">
-                  偷菜巡查不再使用固定的巡查间隔或延迟设置。系统会根据已知好友农场的作物成熟时间动态计算下一次巡查的时机，成熟越近巡查越勤，避免固定间隔造成的空跑或错过窗口。开启右上角的开关即可自动运行。
+                  偷菜沿用「好友」卡片里的巡查间隔。本卡片决定自动偷谁、什么时候偷：自动偷菜会跳过不偷名单里的好友，手动「偷取」按钮不受该名单影响；设了成熟后延迟时，作物成熟后要等够这段时间，再等下一次巡查来，所以实际偷取会晚于成熟 —— 晚多少取决于这段延迟、当轮巡查跑多久和下一轮的排期，静默时段另算。开关打开即自动运行。
+                </p>
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <BaseInput
+                    v-model.number="automation.stealMatureDelayMinutes"
+                    label="成熟后延迟（分钟）"
+                    type="number"
+                    min="0"
+                    max="1440"
+                  />
+                  <BaseInput
+                    v-model.number="automation.stealDelaySeconds"
+                    label="同一轮两位好友之间的偷菜间隔（秒）"
+                    type="number"
+                    min="0"
+                    max="300"
+                  />
+                </div>
+                <p class="text-xs text-gray-500 dark:text-gray-400">
+                  成熟后延迟：作物成熟后要等够这段时间、再等下一次巡查来才偷（0 = 成熟即偷，上限 1440 分钟）。偷菜间隔只把同一轮里连续偷菜摊开，不影响成熟后延迟（0–300 秒）。
                 </p>
               </section>
             </div>
@@ -813,6 +957,35 @@ watch(() => props.currentAccountId, loadQixiFriends)
                   节令小札
                 </h3>
                 <BaseSwitch v-model="automation.automation.star_solar_claim" label="自动领取节令奖励" />
+              </section>
+
+              <section v-if="showChuanshuActivity" class="border border-gray-100 rounded-lg p-4 space-y-3 dark:border-gray-700">
+                <div>
+                  <div class="text-sm text-gray-700 font-medium dark:text-gray-300">
+                    川蜀纪行 · 宠物旅行
+                  </div>
+                  <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                    领奖、出游与看护换岗；仅在活动有效期内显示，活动结束后不再排程
+                  </div>
+                </div>
+                <BaseSwitch v-model="automation.automation.travel_auto_enabled" label="开启宠物旅行自动化" />
+                <div v-if="automation.automation.travel_auto_enabled" class="grid gap-3 sm:grid-cols-2">
+                  <BaseSwitch v-model="automation.automation.travel_auto_start_trip" label="自动出游" />
+                  <BaseSwitch v-model="automation.automation.travel_auto_claim_letter" label="自动领取信件奖励" />
+                  <BaseSwitch v-model="automation.automation.travel_auto_claim_settle" label="自动领取游历结算" />
+                  <BaseSwitch v-model="automation.automation.travel_auto_claim_pass" label="自动领取川蜀战令" />
+                </div>
+                <div v-if="automation.automation.travel_auto_enabled && automation.automation.travel_auto_start_trip" class="border border-gray-100 rounded-lg bg-gray-50/70 p-3 space-y-3 dark:border-gray-700 dark:bg-gray-900/25">
+                  <div class="grid gap-3 sm:grid-cols-2">
+                    <BaseSwitch v-model="automation.automation.travel_auto_guard_swap" label="看护换岗" />
+                    <BaseSwitch v-model="automation.automation.travel_auto_buy_food" label="缺货时自动买食物" />
+                  </div>
+                  <div v-if="automation.automation.travel_auto_buy_food" class="grid gap-3 sm:grid-cols-3">
+                    <BaseSwitch v-model="automation.automation.travel_auto_buy_allow_gold" label="允许金币" />
+                    <BaseSwitch v-model="automation.automation.travel_auto_buy_allow_coupon" label="允许点券" />
+                    <BaseSwitch v-model="automation.automation.travel_auto_buy_allow_diamond" label="允许钻石" />
+                  </div>
+                </div>
               </section>
 
               <section v-if="SHOW_STAR_ACTIVITY" class="border border-gray-100 rounded-lg p-4 space-y-3 dark:border-gray-700">
