@@ -2,6 +2,7 @@
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { ChuanshuMapTab, ChuanshuMemoryTab, ChuanshuTripTab } from '@/components/activity/gameplays/chuanshu'
+import SegmentedTabs from '@/components/ui/SegmentedTabs.vue'
 import { useAccountStore } from '@/stores/account'
 import { useTravelStore } from '@/stores/travel'
 
@@ -29,6 +30,7 @@ const TABS: Array<{ key: TravelTab, label: string }> = [
 ]
 
 const activeTab = ref<TravelTab>('trip')
+const tabOptions = TABS.map(tab => ({ value: tab.key, label: tab.label }))
 
 function accountId() {
   return String(currentAccountId.value || '')
@@ -106,6 +108,37 @@ function loadCardHolders(cardId: string) {
     return
   travelStore.loadCardHolders(accountId(), cardId)
 }
+/** 明信片社交：求卡 / 赠送 / 收取赠卡 / 同意求卡 / 谢绝求卡 / 标为已读 */
+function requestCard(uid: string, cardId: string) {
+  if (!uid || !cardId)
+    return
+  travelStore.requestCard(accountId(), uid, cardId)
+}
+function giftCard(uid: string, cardId: string) {
+  if (!uid || !cardId)
+    return
+  travelStore.giftCard(accountId(), uid, cardId)
+}
+function claimCardGift(message: string) {
+  if (!message)
+    return
+  travelStore.claimCardGift(accountId(), message)
+}
+function agreeCardRequest(message: string) {
+  if (!message)
+    return
+  travelStore.agreeCardRequest(accountId(), message)
+}
+function declineCardRequest(message: string) {
+  if (!message)
+    return
+  travelStore.declineCardRequest(accountId(), message)
+}
+function markCardsRead(ids: string[]) {
+  if (!ids?.length)
+    return
+  travelStore.markCardsRead(accountId(), ids)
+}
 function joinPartner(partner: { uid: string, inviteCode: string, nickname: string }) {
   companion.value = partner
   activeTab.value = 'trip'
@@ -117,10 +150,7 @@ function invite(uid: string) {
   travelStore.sendInvite(accountId(), uid)
 }
 function accept(uid: string) {
-  travelStore.replyInvite(accountId(), uid, true)
-}
-function reject(uid: string) {
-  travelStore.replyInvite(accountId(), uid, false)
+  travelStore.replyInvite(accountId(), uid)
 }
 function claimInitial() {
   travelStore.claimInitial(accountId())
@@ -129,20 +159,16 @@ function claimInitial() {
 
 <template>
   <div class="pet-travel">
-    <nav class="pet-travel__tabs" role="tablist">
-      <button
-        v-for="tab in TABS"
-        :key="tab.key"
-        type="button"
-        role="tab"
-        class="pet-travel__tab"
-        :class="{ 'pet-travel__tab--on': activeTab === tab.key }"
-        :aria-selected="activeTab === tab.key"
-        @click="activeTab = tab.key"
-      >
-        {{ tab.label }}
-      </button>
-    </nav>
+    <header class="pet-travel__header">
+      <div class="pet-travel__heading">
+        <span class="pet-travel__mark" aria-hidden="true"><span class="i-carbon-map" /></span>
+        <div>
+          <h2>宠物旅行</h2>
+          <p>安排一段旅程，收集宠物带回的见闻与明信片。</p>
+        </div>
+      </div>
+      <SegmentedTabs v-model="activeTab" :options="tabOptions" aria-label="宠物旅行内容" />
+    </header>
 
     <div v-if="!currentAccountId" class="pet-travel__state">
       请先选择账号
@@ -171,7 +197,6 @@ function claimInitial() {
         @recall-place="recallAndPlace"
         @invite="invite"
         @accept="accept"
-        @reject="reject"
         @join="joinPartner"
         @unjoin="unjoinPartner"
         @initial="claimInitial"
@@ -190,6 +215,12 @@ function claimInitial() {
         :pending="pendingMap"
         @unlock-card="unlockCard"
         @load-holders="loadCardHolders"
+        @request-card="requestCard"
+        @gift-card="giftCard"
+        @claim-gift="claimCardGift"
+        @agree-request="agreeCardRequest"
+        @decline-request="declineCardRequest"
+        @mark-read="markCardsRead"
       />
     </div>
   </div>
@@ -200,46 +231,58 @@ function claimInitial() {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   color: var(--ui-ink);
 }
-.pet-travel__tabs {
+.pet-travel__header {
   display: flex;
-  gap: 4px;
-  padding: 0 2px;
-  border-bottom: 1px solid var(--ui-border);
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-card);
+  background: var(--ui-surface-solid);
+  box-shadow: var(--ui-shadow-sm);
+}
+.pet-travel__heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.pet-travel__mark {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  place-items: center;
+  border-radius: var(--r-sm);
+  color: var(--ui-primary);
+  background: var(--ui-primary-soft);
+  font-size: 21px;
+}
+.pet-travel__heading h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ui-ink);
+}
+.pet-travel__heading p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ui-muted);
+}
+.pet-travel__header :deep(.segmented) {
+  flex: none;
+  max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
 }
-.pet-travel__tabs::-webkit-scrollbar {
+.pet-travel__header :deep(.segmented::-webkit-scrollbar) {
   display: none;
-}
-.pet-travel__tab {
-  position: relative;
-  padding: 9px 14px 10px;
-  border: none;
-  font-size: 12.5px;
-  color: var(--ui-muted);
-  background: transparent;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.pet-travel__tab:hover {
-  color: var(--ui-ink);
-}
-.pet-travel__tab--on {
-  color: var(--ui-ink);
-  font-weight: var(--fw-700);
-}
-.pet-travel__tab--on::after {
-  content: '';
-  position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: -1px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--ui-primary);
 }
 .pet-travel__state {
   display: flex;
@@ -271,5 +314,20 @@ function claimInitial() {
   min-width: 0;
   flex-direction: column;
   gap: 12px;
+}
+@media (max-width: 720px) {
+  .pet-travel__header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px;
+  }
+  .pet-travel__heading p {
+    max-width: 38ch;
+  }
+  .pet-travel__header :deep(.segmented) {
+    width: 100%;
+    justify-content: flex-start;
+  }
 }
 </style>
