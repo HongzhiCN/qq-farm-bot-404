@@ -433,7 +433,9 @@ export interface RanchAnimal {
   grassBlocked: boolean
   produceCount: string
   maxProduceCount: number | null
+  /** 服务端 limited_can_used：普通罐头每只动物限用一次，true 表示已用过普通罐头，之后只能用有机罐头。 */
   limitedCanUsed: boolean
+  /** 只有 type > 0 才是巨大变异；服务端的空 mutation 子消息会在这里归一化为 null。 */
   mutation: Record<string, any> | null
   stroked: boolean
   canStroke: boolean
@@ -445,7 +447,7 @@ export interface RanchAnimal {
   actions: RanchAnimalAction[]
 }
 
-/** 桶类型：有限制的动物只能用有机桶（后端 feed 的 eligible 判据 bucketType===1 || !limited_can_used）。 */
+/** 桶类型：已用过普通罐头的动物只能走有机桶（后端 feed 的 eligible 判据 bucketType===1 || !limited_can_used）。 */
 export function bucketTypeFor(animal: Record<string, any>) {
   return animal.limitedCanUsed === true ? RANCH_BUCKET_TYPES.organic : RANCH_BUCKET_TYPES.normal
 }
@@ -501,6 +503,10 @@ function mapAnimal(raw: any, serverTimeMs: unknown, resources: RanchResource[], 
   const animal = raw || {}
   const nextAtMs = nullableNumber(animal.nextAtMs)
   const deliveringUntilMs = nullableNumber(animal.deliveringUntilMs)
+  // protobuf 的空 mutation 子消息解码后仍是对象，不能只判断对象是否存在。
+  const mutation = animal.mutation && typeof animal.mutation === 'object' && Number(animal.mutation.type) > 0
+    ? animal.mutation
+    : null
   return {
     id: number(animal.id, 0) || 0,
     ranchId: text(animal.ranchId),
@@ -516,7 +522,7 @@ function mapAnimal(raw: any, serverTimeMs: unknown, resources: RanchResource[], 
     produceCount: text(animal.produceCount) || '0',
     maxProduceCount: nullableNumber(animal.maxProduceCount),
     limitedCanUsed: animal.limitedCanUsed === true,
-    mutation: animal.mutation && typeof animal.mutation === 'object' ? animal.mutation : null,
+    mutation,
     stroked: animal.stroked === true,
     canStroke: animal.canStroke === true,
     canFeed: animal.canFeed === true,
@@ -1173,10 +1179,14 @@ export function affordability(balance: string | null | undefined, priceCount: un
 
 export type RanchAutomationGroup = 'own' | 'friend' | 'reward'
 
-/** 设置页二级分组；好友牧场三项会真实拜访好友，单独成组便于提示。 */
-export const RANCH_AUTOMATION_GROUPS: ReadonlyArray<{ key: RanchAutomationGroup, title: string, detail: string }> = [
+/**
+ * 设置页二级分组。`masterKey` 表示该组使用独立持久化的总开关：
+ * 总开关只负责门控组内动作，不随任一子动作开关变化，也不会在关闭时清空子动作。
+ * 没有 masterKey 的分组仍是一键全选/全不选的批量开关。
+ */
+export const RANCH_AUTOMATION_GROUPS: ReadonlyArray<{ key: RanchAutomationGroup, title: string, detail: string, masterKey?: string }> = [
   { key: 'own', title: '自家牧场', detail: '收获、催产、补栏、升级、出售、牧草、罐头、清理与集市兑换' },
-  { key: 'friend', title: '好友牧场', detail: '进入好友牧场偷取、清理、抚摸与放蚊子，每轮巡查最多拜访三位好友' },
+  { key: 'friend', title: '好友牧场', detail: '总开关控制偷取、清理、抚摸与放蚊子；各动作可独立开关，每轮巡查最多拜访三位好友', masterKey: 'ranch_friend_enabled' },
   { key: 'reward', title: '每日奖励', detail: '领取牧场任务奖励、图鉴奖励、每日分享礼包与商店福利' },
 ]
 
@@ -1193,8 +1203,8 @@ export const RANCH_AUTOMATION_SWITCHES: ReadonlyArray<{ key: string, label: stri
   { key: 'ranch_grass', label: '自动补充牧草', desc: '牧草机容量不满时用背包牧草补满', group: 'own' },
   { key: 'ranch_grass_buy', label: '自动购买牧草', desc: '背包牧草不足时先在商店购买，需同时开启补充牧草', group: 'own' },
   { key: 'ranch_fill_cans', label: '自动补充罐头桶', desc: '使用背包罐头为罐头桶增加时长', group: 'own' },
-  { key: 'ranch_feed_normal', label: '自动普通罐头加速', desc: '用普通罐头桶加速非限制动物', group: 'own' },
-  { key: 'ranch_feed_organic', label: '自动有机罐头加速', desc: '用有机罐头桶加速，含限制罐头动物', group: 'own' },
+  { key: 'ranch_feed_normal', label: '自动普通罐头加速', desc: '用普通罐头桶加速还可使用普通罐头的动物', group: 'own' },
+  { key: 'ranch_feed_organic', label: '自动有机罐头加速', desc: '用有机罐头桶加速，含已用过普通罐头的动物', group: 'own' },
   { key: 'ranch_clean', label: '自动清理栏舍', desc: '清理自家栏舍的危险物', group: 'own' },
   // 20 级升到 21 级时服务端下发 state=3 的一级棚，必须单独发激活请求。
   // 激活本身免费，但会改动账号状态，所以和补栏、升级一样默认关闭。
@@ -1209,6 +1219,9 @@ export const RANCH_AUTOMATION_SWITCHES: ReadonlyArray<{ key: string, label: stri
   { key: 'ranch_share', label: '自动领取每日分享', desc: '上报分享并领取每日首次分享礼包', group: 'reward' },
   { key: 'ranch_daily_benefit', label: '自动领取每日福利', desc: '领取牧场商店每日免费福利，每天一次', group: 'reward' },
 ]
+
+/** 好友牧场总开关门控的五个动作；总开关本身不在这份清单里，设置页也不会把它渲染成子动作。 */
+export const RANCH_FRIEND_ACTION_KEYS: ReadonlyArray<string> = RANCH_AUTOMATION_SWITCHES.filter(item => item.group === 'friend').map(item => item.key)
 
 /** 与 core/src/config/ranch-automation.ts 的 RANCH_AUTOMATION_DEFAULTS 逐 key、逐值对应，改动需同步。 */
 export const RANCH_AUTOMATION_DEFAULTS = {
@@ -1236,6 +1249,8 @@ export const RANCH_AUTOMATION_DEFAULTS = {
   ranch_clean: false,
   // 解锁一级棚免费，但仍会改动账号状态，按保守默认关闭；上游默认开启。
   ranch_activate_shed: false,
+  // 好友牧场独立总开关，只门控好友动作；旧配置中已有好友动作开启时由后端迁移为开启。
+  ranch_friend_enabled: false,
   ranch_stroke: false,
   ranch_friend_steal: false,
   ranch_friend_produce: false,
@@ -1265,6 +1280,45 @@ export function isRanchSwitchDefaultOn(key: string) {
   // 幼崽优先顺序这类数组项不参与开关判定，但必须留在类型里，否则整块默认值无法断言。
   const defaults = RANCH_AUTOMATION_DEFAULTS as Record<string, boolean | number | string | number[]>
   return RANCH_AUTOMATION_SWITCHES.some(item => item.key === key) && defaults[key] === true
+}
+
+/** 分组开关的显示状态：好友牧场读独立总开关，其余分组仍按「组内全部开启」的一键开关显示。 */
+export function isRanchGroupOn(groupKey: RanchAutomationGroup, state: Record<string, unknown> | null | undefined) {
+  if (!state)
+    return false
+  const group = RANCH_AUTOMATION_GROUPS.find(item => item.key === groupKey)
+  if (!group)
+    return false
+  if (group.masterKey)
+    return state[group.masterKey] === true
+  const items = RANCH_AUTOMATION_SWITCHES.filter(item => item.group === groupKey)
+  return items.length > 0 && items.every(item => state[item.key] === true)
+}
+
+/**
+ * 切换分组开关。好友牧场只切换独立总开关，五个子动作的勾选原样保留；
+ * 其他分组保持一键全选/全不选的批量行为。
+ */
+export function setRanchGroupEnabled(groupKey: RanchAutomationGroup, state: Record<string, unknown> | null | undefined, enabled: boolean) {
+  if (!state)
+    return
+  const group = RANCH_AUTOMATION_GROUPS.find(item => item.key === groupKey)
+  if (!group)
+    return
+  if (group.masterKey) {
+    state[group.masterKey] = enabled
+    return
+  }
+  RANCH_AUTOMATION_SWITCHES.filter(item => item.group === groupKey).forEach((item) => {
+    state[item.key] = enabled
+  })
+}
+
+/** 子动作当前是否真正生效：好友动作还要求「好友牧场」总开关处于开启状态。 */
+export function isRanchActionActive(key: string, state: Record<string, unknown> | null | undefined) {
+  if (!state || state[key] !== true)
+    return false
+  return !RANCH_FRIEND_ACTION_KEYS.includes(key) || state.ranch_friend_enabled === true
 }
 
 /**
