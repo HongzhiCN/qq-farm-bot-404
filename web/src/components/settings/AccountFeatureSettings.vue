@@ -9,10 +9,10 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
-import { CHARITY_FLOWER_ACTIVITY_WINDOW, CHUANSHU_ACTIVITY_WINDOW, isWithinActivityWindowMs, MILK_TEA_ACTIVITY_WINDOW, MILK_TEA_BUSINESS_WINDOW, PET_DIARY_ACTIVITY_WINDOW, RAIN_POEM_ACTIVITY_WINDOW, SHARE_REWARD_ACTIVITY_WINDOW, WISH_SIGN_ACTIVITY_WINDOW } from '@/constants/activity-windows'
+import { CHARITY_FLOWER_ACTIVITY_WINDOW, CHUANSHU_ACTIVITY_WINDOW, isWithinActivityWindowMs, MILK_TEA_ACTIVITY_WINDOW, MILK_TEA_BUSINESS_WINDOW, PET_DIARY_ACTIVITY_WINDOW, QINGMEI_ACTIVITY_WINDOW, RAIN_POEM_ACTIVITY_WINDOW, SHARE_REWARD_ACTIVITY_WINDOW, WISH_SIGN_ACTIVITY_WINDOW } from '@/constants/activity-windows'
 import { useRanchStore } from '@/stores/ranch'
 import { useFriendStore } from '@/stores/friend'
-import { isRanchActionActive, isRanchFeedStage, isRanchGroupOn, isRanchSwitchDefaultOn, RANCH_AUTOMATION_DEFAULTS, RANCH_AUTOMATION_GROUPS, RANCH_AUTOMATION_LIMITS, RANCH_AUTOMATION_SWITCHES, RANCH_BAG_FALLBACK_OPTIONS, RANCH_FEED_STAGE_HINTS, RANCH_FEED_STAGE_OPTIONS, RANCH_STRATEGY_OPTIONS, ranchUsesPreferredAnimal, setRanchGroupEnabled } from '@/utils/ranch'
+import { isRanchActionActive, isRanchFeedStage, isRanchGroupOn, isRanchSwitchDefaultOn, RANCH_AUTOMATION_DEFAULTS, RANCH_AUTOMATION_GROUPS, RANCH_AUTOMATION_LIMITS, RANCH_AUTOMATION_SWITCHES, RANCH_BAG_FALLBACK_OPTIONS, RANCH_FEED_STAGE_HINTS, RANCH_FEED_STAGE_OPTIONS, RANCH_GIANT_BOOK_FALLBACK_OPTIONS, RANCH_STRATEGY_OPTIONS, ranchUsesPreferredAnimal, setRanchGroupEnabled } from '@/utils/ranch'
 
 type ModuleKey = 'planting' | 'fertilizer' | 'friends' | 'steal' | 'merchant' | 'activity' | 'ranch'
 
@@ -67,6 +67,7 @@ const showPetDiaryActivity = computed(() => isWithinActivityWindowMs(PET_DIARY_A
 const showWishSignActivity = computed(() => isWithinActivityWindowMs(WISH_SIGN_ACTIVITY_WINDOW, nowMs.value))
 const showShareRewardActivity = computed(() => isWithinActivityWindowMs(SHARE_REWARD_ACTIVITY_WINDOW, nowMs.value))
 const showChuanshuActivity = computed(() => isWithinActivityWindowMs(CHUANSHU_ACTIVITY_WINDOW, nowMs.value))
+const showQingMeiActivity = computed(() => isWithinActivityWindowMs(QINGMEI_ACTIVITY_WINDOW, nowMs.value))
 
 const ranchStore = useRanchStore()
 const ranchKeys = RANCH_AUTOMATION_SWITCHES.map(item => item.key)
@@ -98,7 +99,11 @@ const ranchCheckMinutes = computed(() => {
   const minutes = Number(automation.value.automation.ranch_check_minutes)
   return Number.isInteger(minutes) ? minutes : RANCH_AUTOMATION_DEFAULTS.ranch_check_minutes
 })
-const ranchNeedsPreferred = computed(() => ranchUsesPreferredAnimal(automation.value.automation.ranch_strategy, automation.value.automation.ranch_bag_fallback))
+const ranchNeedsPreferred = computed(() => ranchUsesPreferredAnimal(
+  automation.value.automation.ranch_strategy,
+  automation.value.automation.ranch_bag_fallback,
+  automation.value.automation.ranch_giant_book_fallback,
+))
 const ranchCoopOptions = computed(() => ranchAnimalOptions('窝'))
 const ranchShedOptions = computed(() => ranchAnimalOptions('棚'))
 
@@ -131,8 +136,9 @@ const selectedLandTypeCount = computed(() => Array.isArray(automation.value.auto
 const activityKeys = computed(() => [
   'star_solar_claim',
   ...(showChuanshuActivity.value
-    ? ['travel_auto_enabled', 'travel_auto_claim_letter', 'travel_auto_claim_settle', 'travel_auto_claim_pass', 'travel_auto_claim_initial', 'travel_auto_claim_card', 'travel_auto_claim_book_progress', 'travel_auto_activate_collection', 'travel_auto_invite', 'travel_auto_accept_invite', 'travel_auto_buy_food', 'travel_auto_guard_swap']
+    ? ['travel_auto_enabled', 'travel_auto_claim_letter', 'travel_auto_claim_settle', 'travel_auto_claim_pass', 'travel_auto_claim_initial', 'travel_auto_claim_card', 'travel_auto_claim_book_progress', 'travel_auto_activate_collection', 'travel_auto_claim_collection_score', 'travel_auto_invite', 'travel_auto_accept_invite', 'travel_auto_buy_food', 'travel_auto_guard_swap']
     : []),
+  ...(showQingMeiActivity.value ? ['qingmei_auto_claim_seed', 'qingmei_auto_brew_sell', 'qingmei_auto_buy_coupon', 'qingmei_auto_buy_diamond'] : []),
   ...(showMilkTeaActivity.value ? ['mall_coupon_gift_buy', 'milk_tea_cashier', 'milk_tea_wages', 'milk_tea_share_daily', 'milk_tea_share_rewards', 'milk_tea_fund_rewards'] : []),
   ...(showMilkTeaBusiness.value ? ['milk_tea_upgrade', 'milk_tea_craft', 'milk_tea_boost', 'milk_tea_hire', 'milk_tea_seed_buy'] : []),
   ...(showRainPoemActivity.value
@@ -227,8 +233,10 @@ function summaryTags(key: ModuleKey) {
   }
   return [
     automation.value.automation.task ? '自动完成日常任务' : '不做日常',
+    automation.value.automation.pet_auto_feed && `宠物看护 ${automation.value.automation.pet_auto_feed_target_days || 3} 天`,
     automation.value.automation.star_solar_claim && '节令小札',
     showChuanshuActivity.value && automation.value.automation.travel_auto_enabled && '川蜀纪行·宠物旅行',
+    showQingMeiActivity.value && (automation.value.automation.qingmei_auto_claim_seed || automation.value.automation.qingmei_auto_brew_sell || automation.value.automation.qingmei_auto_buy_coupon || automation.value.automation.qingmei_auto_buy_diamond) && '琼酿换万金',
     SHOW_STAR_ACTIVITY && starFestivalEnabled.value && '心许千灯星垂野',
     SHOW_QIXI_ACTIVITY && qixiActivityEnabled.value && '鹊桥寄情',
     showRainPoemActivity.value && rainPoemActivityEnabled.value && '雨落成诗',
@@ -254,7 +262,7 @@ function moduleEnabled(key: ModuleKey) {
     return automation.value.automation.mystery_shop_auto_buy
   if (key === 'ranch')
     return ranchEnabledCount.value > 0
-  return activityEnabledCount.value > 0 || automation.value.automation.task
+  return activityEnabledCount.value > 0 || automation.value.automation.pet_auto_feed || automation.value.automation.task
 }
 
 function setModuleEnabled(key: ModuleKey, enabled: boolean) {
@@ -515,11 +523,11 @@ watch(() => props.currentAccountId, loadQixiFriends)
         <span>{{ currentAccountName ? `正在配置：${currentAccountName}` : '请先在账号管理中选择账号' }}</span>
       </div>
 
-      <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         <article
           v-for="([key, info]) in visibleModules"
           :key="key"
-          class="group min-h-[184px] flex flex-col border border-gray-200 rounded-lg bg-white p-4 transition dark:border-gray-700 hover:border-[var(--theme-primary)] dark:bg-gray-800 hover:shadow-sm"
+          class="group min-h-[184px] min-w-0 flex flex-col border border-gray-200 rounded-lg bg-white p-4 transition dark:border-gray-700 hover:border-[var(--theme-primary)] dark:bg-gray-800 hover:shadow-sm"
         >
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0 flex items-center gap-3">
@@ -968,13 +976,17 @@ watch(() => props.currentAccountId, loadQixiFriends)
                     补栏策略
                   </div>
                   <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                    仅在「自动购买幼崽」开启时参与选品；背包已有的幼崽先放养，缺额才按策略在商店购买。
+                    仅在「自动购买幼崽」开启时参与选品；选定动物后先放养背包里的同种幼崽，缺额再在商店购买。「按背包库存」会优先消耗任意适用幼崽。
                   </div>
                 </div>
                 <div class="grid gap-3 sm:grid-cols-2">
                   <BaseSelect v-model="automation.automation.ranch_strategy" label="养殖策略" :options="RANCH_STRATEGY_OPTIONS" />
                   <BaseSelect v-if="automation.automation.ranch_strategy === 'bag_priority'" v-model="automation.automation.ranch_bag_fallback" label="背包缺货时回退" :options="RANCH_BAG_FALLBACK_OPTIONS" />
+                  <BaseSelect v-else-if="automation.automation.ranch_strategy === 'giant_book'" v-model="automation.automation.ranch_giant_book_fallback" label="没有可用目标时回退" :options="RANCH_GIANT_BOOK_FALLBACK_OPTIONS" />
                 </div>
+                <p v-if="automation.automation.ranch_strategy === 'giant_book'" class="text-xs text-gray-500 leading-5 dark:text-gray-400">
+                  以巨大图鉴显示“巨无霸”为完成标志；窝、棚分别按图鉴顺序推进，只补空位、不替换已有动物。图鉴读取失败时本轮不执行自动补栏。
+                </p>
                 <div v-if="ranchNeedsPreferred" class="grid gap-3 sm:grid-cols-2">
                   <BaseSelect v-model="automation.automation.ranch_coop_animal" label="窝指定动物" :options="ranchCoopOptions" />
                   <BaseSelect v-model="automation.automation.ranch_shed_animal" label="棚指定动物" :options="ranchShedOptions" />
@@ -1006,10 +1018,60 @@ watch(() => props.currentAccountId, loadQixiFriends)
               </section>
 
               <section class="border border-gray-100 rounded-lg p-4 space-y-3 dark:border-gray-700">
+                <div>
+                  <h3 class="text-sm font-medium">
+                    宠物看护
+                  </h3>
+                  <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                    看护剩余时长不足目标天数时自动补狗粮：背包优先，不足时按允许的币种买 1 份；点券开关打开时组合包会一次全喂完
+                  </div>
+                </div>
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <BaseSwitch v-model="automation.automation.pet_auto_feed" label="看护不足时自动买狗粮并喂食" />
+                  <BaseSwitch v-model="automation.automation.pet_auto_feed_use_coupon" label="允许用点券购买狗粮" />
+                </div>
+                <div v-if="automation.automation.pet_auto_feed" class="border border-gray-100 rounded-lg bg-gray-50/70 p-3 space-y-2 dark:border-gray-700 dark:bg-gray-900/25">
+                  <div class="grid gap-3 sm:grid-cols-2">
+                    <BaseInput
+                      v-model.number="automation.automation.pet_auto_feed_target_days"
+                      label="目标看护时长（天）"
+                      type="number"
+                      min="1"
+                      max="30"
+                      step="1"
+                    />
+                  </div>
+                  <p class="text-xs text-gray-500 dark:text-gray-400">
+                    默认只使用金币购买狗粮。打开「允许用点券购买狗粮」后才会花点券（1002），同档次优先点券；点券买的是 1/3/5 天组合包（共 9 天），触发时会把背包里可用狗粮一次全部喂完（不按缺口截断，仍受 30 天上限约束）。钻石与币种未确认的商品一律不买，余额不足直接跳过。没有上场犬只时不喂食。
+                  </p>
+                </div>
+              </section>
+
+              <section class="border border-gray-100 rounded-lg p-4 space-y-3 dark:border-gray-700">
                 <h3 class="text-sm font-medium">
                   节令小札
                 </h3>
                 <BaseSwitch v-model="automation.automation.star_solar_claim" label="自动领取节令奖励" />
+              </section>
+
+              <section v-if="showQingMeiActivity" class="border border-gray-100 rounded-lg p-4 space-y-3 dark:border-gray-700">
+                <div>
+                  <div class="text-sm text-gray-700 font-medium dark:text-gray-300">
+                    琼酿换万金
+                  </div>
+                  <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                    每日领取黑布林种子，自动投入全部黑布林酿制紫琼酿并分享出售；仅在活动有效期内显示，活动结束后不再排程
+                  </div>
+                </div>
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <BaseSwitch v-model="automation.automation.qingmei_auto_claim_seed" label="自动领取每日黑布林种子" />
+                  <BaseSwitch v-model="automation.automation.qingmei_auto_brew_sell" label="自动酿造并分享出售" />
+                  <BaseSwitch v-model="automation.automation.qingmei_auto_buy_coupon" label="自动用点券购买每日限购黑布林礼包" />
+                  <BaseSwitch v-model="automation.automation.qingmei_auto_buy_diamond" label="自动用钻石购买永久限购黑布林礼包" />
+                </div>
+                <p class="text-xs text-gray-500 leading-5 dark:text-gray-400">
+                  特惠商城活动礼包：点券礼包每份 60 点券（每日限购 1 次）、钻石礼包每份 60 钻石（永久限购 6 次），每份含黑布林种子 ×12。两项都会消耗付费货币，默认关闭；只购买实时目录显示可购且限购未满的礼包，价格、余额与限购以后端实时校验为准，失败当天不再重试，活动结束后自动关闭。
+                </p>
               </section>
 
               <section v-if="showChuanshuActivity" class="border border-gray-100 rounded-lg p-4 space-y-3 dark:border-gray-700">
@@ -1030,9 +1092,10 @@ watch(() => props.currentAccountId, loadQixiFriends)
                   <BaseSwitch v-model="automation.automation.travel_auto_claim_card" label="自动收取好友赠送的明信片" />
                   <BaseSwitch v-model="automation.automation.travel_auto_claim_book_progress" label="自动领取图鉴进度奖励" />
                   <BaseSwitch v-model="automation.automation.travel_auto_activate_collection" label="自动激活收集到的文创藏品" />
+                  <BaseSwitch v-model="automation.automation.travel_auto_claim_collection_score" label="自动领取藏品评分奖励" />
                 </div>
                 <div v-if="automation.automation.travel_auto_enabled" class="text-xs text-gray-500 dark:text-gray-400">
-                  图鉴进度每 30 分钟检查一次，达标就领、已领档位不重复领；文创藏品只点亮到 1 星，后续升星仍需在「个人 → 宠物 → 旅行 → 旅行纪念」手动确认材料。
+                  图鉴进度与藏品评分奖励每 30 分钟检查一次，达标就领、已领档位不重复领；文创藏品只点亮到 1 星，后续升星仍需在「个人 → 宠物 → 旅行 → 旅行纪念」手动确认材料。
                 </div>
                 <div v-if="automation.automation.travel_auto_enabled" class="border border-gray-100 rounded-lg bg-gray-50/70 p-3 space-y-3 dark:border-gray-700 dark:bg-gray-900/25">
                   <div class="grid gap-3 sm:grid-cols-2">
