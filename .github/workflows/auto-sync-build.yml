@@ -2,6 +2,7 @@
 # 作用：每 20 分钟检查 muyuewang/qq-farm-bot-404 的 main，
 #       有更新就合并进本仓库 main，并直接构建推送 ghcr.io/<owner>/qq-farm-bot-404:latest。
 #       用默认 GITHUB_TOKEN 推送不会触发 docker-image.yml，所以构建放在同一个 workflow 里做，不需要 PAT。
+#       手动/外部 workflow_dispatch 时即使无需合并也会强制重建一次镜像（用于补构建）。
 name: Auto sync upstream and build image
 
 on:
@@ -33,7 +34,12 @@ jobs:
           git fetch upstream main
           if git merge-base --is-ancestor upstream/main HEAD; then
             echo "already up to date"
-            echo "changed=false" >> "$GITHUB_OUTPUT"
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "workflow_dispatch on up-to-date main -> force build"
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+            fi
             exit 0
           fi
           git config user.name "github-actions[bot]"
